@@ -1,18 +1,4 @@
-
----
-
-## 2️⃣ Upgraded `pc_health_check.py` (logs, JSON, recommendations)
-
-Here’s an improved version of your script:
-
-- Adds **CLI flags** with `argparse`
-- Adds **JSON export**
-- Adds basic **health recommendations**
-- Adds optional **logging** to `pc_health_check.log`
-
-Replace your current `pc_health_check.py` with this:
-
-```python
+# ---------- Inport Librery ----------
 import argparse
 import json
 import logging
