@@ -1,144 +1,173 @@
-import json
-import streamlit as st
-from .checks import HealthChecker, build_html_report
+"""PC Health Check - Streamlit web UI.  Run with:  streamlit run streamlit_app.py"""
 
-st.set_page_config(page_title="PC Health Check", layout="wide")
+import json
+
+import streamlit as st
+
+from checks import DEFAULT_THRESHOLDS, HealthChecker, build_html_report, build_text_report
+
+st.set_page_config(page_title="PC Health Check", page_icon="🖥️", layout="wide")
 
 if "data" not in st.session_state:
     st.session_state["data"] = None
 
 st.title("🖥️ PC Health Check")
-
 st.markdown(
-    "Run a health check on this machine and view system, CPU, memory, disk, GPU, "
-    "Windows Update status and recent critical Event Log entries."
+    "Run a health check on **the machine this app runs on** and view system, CPU, memory, "
+    "disk, battery and process details, plus GPU, Windows Update status and recent "
+    "critical Event Log entries on Windows."
 )
 
-checker = HealthChecker()
+# --- Settings ---
+with st.sidebar:
+    st.header("Settings")
+    quick = st.checkbox(
+        "Quick mode",
+        help="Skip the slow Windows checks (GPU, Windows Update, Event Log).",
+    )
+    st.subheader("Warning thresholds (%)")
+    thresholds = {
+        key: st.slider(key.capitalize(), 50, 100, int(value))
+        for key, value in DEFAULT_THRESHOLDS.items()
+    }
 
-# --- Controls ---
-col1, col2 = st.columns([1, 3])
-with col1:
-    if st.button("Run Health Check", type="primary"):
+if st.button("Run Health Check", type="primary"):
+    with st.spinner("Collecting system information, this can take up to a minute..."):
+        checker = HealthChecker(thresholds=thresholds, include_windows_checks=not quick)
         st.session_state["data"] = checker.run_check()
 
 data = st.session_state["data"]
-
 if not data:
     st.info("Click **Run Health Check** to generate a report.")
     st.stop()
 
-# --- Top summary / download buttons ---
-st.success("✅ Health check completed.")
+si = data["system_info"]
+ci = data["cpu_info"]
+mi = data["memory_info"]
 
-json_bytes = json.dumps(data, indent=2).encode("utf-8")
-html_bytes = build_html_report(data).encode("utf-8")
+# --- Summary ---
+if data.get("issues_found"):
+    st.warning(f"Health check completed at {si['timestamp']}: some issues need attention.")
+else:
+    st.success(f"✅ Health check completed at {si['timestamp']}: no major issues.")
 
-c1, c2 = st.columns(2)
-with c1:
-    st.download_button(
-        label="⬇️ Download JSON report",
-        data=json_bytes,
-        file_name="pc-health-report.json",
-        mime="application/json",
-    )
-with c2:
-    st.download_button(
-        label="⬇️ Download HTML report",
-        data=html_bytes,
-        file_name="pc-health-report.html",
-        mime="text/html",
-    )
+m1, m2, m3, m4 = st.columns(4)
+m1.metric("CPU", f"{ci['cpu_usage_percent']}%")
+m2.metric("Memory", f"{mi['percent']}%", help=f"{mi['used_gb']} / {mi['total_gb']} GB")
+if data["disk_info"]:
+    fullest = max(data["disk_info"], key=lambda p: p["percent"])
+    m3.metric("Fullest disk", f"{fullest['percent']}%", help=fullest["mountpoint"])
+m4.metric("Uptime", si.get("uptime", "-"))
 
-# --- Layout sections ---
-sys_tab, cpu_tab, mem_tab, disk_tab, gpu_tab, wu_tab, ev_tab, rec_tab = st.tabs(
-    [
-        "System",
-        "CPU",
-        "Memory",
-        "Disk",
-        "GPU",
-        "Windows Update",
-        "Event Logs",
-        "Recommendations",
-    ]
+c1, c2, c3 = st.columns(3)
+c1.download_button(
+    "⬇️ Download JSON", json.dumps(data, indent=2).encode("utf-8"),
+    file_name="pc-health-report.json", mime="application/json",
+)
+c2.download_button(
+    "⬇️ Download HTML", build_html_report(data).encode("utf-8"),
+    file_name="pc-health-report.html", mime="text/html",
+)
+c3.download_button(
+    "⬇️ Download text", build_text_report(data).encode("utf-8"),
+    file_name="pc-health-report.txt", mime="text/plain",
 )
 
-with sys_tab:
-    si = data["system_info"]
-    st.subheader("System Info")
-    st.json(si)
+# --- Detail tabs ---
+tab_names = ["Recommendations", "System", "CPU", "Memory", "Disk", "Processes"]
+if data.get("battery_info", {}).get("present"):
+    tab_names.append("Battery")
+windows_tabs = [name for key, name in
+                (("gpu_info", "GPU"), ("windows_update", "Windows Update"), ("event_logs", "Event Logs"))
+                if key in data]
+tabs = dict(zip(tab_names + windows_tabs, st.tabs(tab_names + windows_tabs)))
 
-with cpu_tab:
-    ci = data["cpu_info"]
-    st.subheader("CPU Info")
-    st.metric("CPU Usage", f"{ci['cpu_usage_percent']}%")
-    st.write(
-        f"**Physical cores:** {ci['physical_cores']}  |  "
-        f"**Total cores:** {ci['total_cores']}"
-    )
-
-with mem_tab:
-    mi = data["memory_info"]
-    st.subheader("Memory Info")
-    st.metric("Usage", f"{mi['percent']}%")
-    st.write(
-        f"**Total:** {mi['total_gb']} GB  |  "
-        f"**Used:** {mi['used_gb']} GB  |  "
-        f"**Available:** {mi['available_gb']} GB"
-    )
-
-with disk_tab:
-    st.subheader("Disk Info")
-    st.table(data["disk_info"])
-
-with gpu_tab:
-    st.subheader("GPU / Graphics")
-    gpu_info = data.get("gpu_info", {})
-    if gpu_info.get("supported"):
-        gpus = gpu_info.get("gpus", [])
-        if gpus:
-            st.table(gpus)
-        else:
-            st.info("No GPU info returned.")
-    else:
-        st.warning(gpu_info.get("message", "GPU info not available."))
-
-with wu_tab:
-    st.subheader("Windows Update Status")
-    wu = data.get("windows_update", {})
-    if wu.get("supported"):
-        pending = wu.get("pending_updates")
-        st.write(f"**Pending updates:** {pending if pending is not None else 'Unknown'}")
-
-        last = wu.get("last_installed_update")
-        if last:
-            st.write("**Last installed update:**")
-            st.json(last)
-        else:
-            st.info("No last update information available.")
-
-        notes = wu.get("notes") or []
-        if notes:
-            st.write("**Notes:**")
-            for n in notes:
-                st.write(f"- {n}")
-    else:
-        st.warning(wu.get("message", "Windows Update info not available."))
-
-with ev_tab:
-    st.subheader("Recent Critical / Error Events (System)")
-    ev = data.get("event_logs", {})
-    if ev.get("supported"):
-        events = ev.get("events", [])
-        if events:
-            st.table(events)
-        else:
-            st.info("No critical/error events found in the last 24 hours.")
-    else:
-        st.warning(ev.get("message", "Event log info not available."))
-
-with rec_tab:
-    st.subheader("Recommendations")
+with tabs["Recommendations"]:
     for rec in data["recommendations"]:
         st.write(f"- {rec}")
+
+with tabs["System"]:
+    st.table([{"Property": k.replace("_", " ").title(), "Value": str(v)} for k, v in si.items()])
+
+with tabs["CPU"]:
+    st.metric("CPU Usage", f"{ci['cpu_usage_percent']}%")
+    st.progress(min(ci["cpu_usage_percent"] / 100, 1.0))
+    details = f"**Physical cores:** {ci['physical_cores']}  |  **Total cores:** {ci['total_cores']}"
+    if ci.get("frequency_mhz"):
+        details += f"  |  **Frequency:** {ci['frequency_mhz']} MHz"
+    if ci.get("load_average"):
+        details += f"  |  **Load average:** {', '.join(map(str, ci['load_average']))}"
+    st.write(details)
+
+with tabs["Memory"]:
+    st.metric("Usage", f"{mi['percent']}%")
+    st.progress(min(mi["percent"] / 100, 1.0))
+    st.write(
+        f"**Total:** {mi['total_gb']} GB  |  **Used:** {mi['used_gb']} GB  |  "
+        f"**Available:** {mi['available_gb']} GB"
+    )
+    if mi.get("swap_total_gb"):
+        st.write(f"**Swap:** {mi['swap_used_gb']} / {mi['swap_total_gb']} GB ({mi['swap_percent']}%)")
+
+with tabs["Disk"]:
+    if data["disk_info"]:
+        for p in data["disk_info"]:
+            st.write(f"**{p['mountpoint']}** ({p['device']}, {p['fstype']}): "
+                     f"{p['used_gb']} / {p['total_gb']} GB used, {p['free_gb']} GB free")
+            st.progress(min(p["percent"] / 100, 1.0))
+    else:
+        st.info("No accessible disks found.")
+
+with tabs["Processes"]:
+    st.caption("Top processes by memory use")
+    if data.get("top_processes"):
+        st.table(data["top_processes"])
+    else:
+        st.info("No process information available.")
+
+if "Battery" in tabs:
+    with tabs["Battery"]:
+        b = data["battery_info"]
+        st.metric("Charge", f"{b['percent']}%")
+        st.write(f"**Plugged in:** {'Yes' if b['plugged_in'] else 'No'}")
+        if b.get("time_left"):
+            st.write(f"**Time left:** {b['time_left']}")
+
+if "GPU" in tabs:
+    with tabs["GPU"]:
+        gpu_info = data["gpu_info"]
+        if gpu_info.get("supported"):
+            if gpu_info.get("gpus"):
+                st.table(gpu_info["gpus"])
+            else:
+                st.info("No GPU info returned.")
+        else:
+            st.warning(gpu_info.get("message", "GPU info not available."))
+
+if "Windows Update" in tabs:
+    with tabs["Windows Update"]:
+        wu = data["windows_update"]
+        if wu.get("supported"):
+            pending = wu.get("pending_updates")
+            st.write(f"**Pending updates:** {pending if pending is not None else 'Unknown'}")
+            last = wu.get("last_installed_update")
+            if last:
+                st.write("**Last installed update:**")
+                st.json(last)
+            else:
+                st.info("No last update information available.")
+            for n in wu.get("notes") or []:
+                st.caption(n)
+        else:
+            st.warning(wu.get("message", "Windows Update info not available."))
+
+if "Event Logs" in tabs:
+    with tabs["Event Logs"]:
+        ev = data["event_logs"]
+        if ev.get("supported"):
+            if ev.get("events"):
+                st.dataframe(ev["events"])
+            else:
+                st.info("No critical/error events found in the last 24 hours.")
+        else:
+            st.warning(ev.get("message", "Event log info not available."))

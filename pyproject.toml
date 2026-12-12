@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pc-health-check"
+version = "2.0.0"
+description = "Collect basic system health information (CPU, memory, disk, OS, and on Windows GPU, updates and event logs) and report on it."
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+dependencies = ["psutil>=5.9"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Environment :: Console",
+    "Topic :: System :: Monitoring",
+]
+
+[project.optional-dependencies]
+web = ["streamlit>=1.30"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+pc-health-check = "pc_health_check:main"
+
+[project.gui-scripts]
+pc-health-check-gui = "ui_tk:main"
+
+[project.urls]
+Homepage = "https://github.com/sentimcs/pc-health-check"
+Issues = "https://github.com/sentimcs/pc-health-check/issues"
+
+[tool.setuptools]
+py-modules = ["checks", "pc_health_check", "ui_tk"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

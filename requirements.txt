@@ -1,2 +1,2 @@
-psutil
-streamlit
+psutil>=5.9
+streamlit>=1.30
