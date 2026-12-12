@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+
+# Generated reports and logs
+pc_health_report.*
+pc-health-report.*
+pc_health_check.log
+reports/
