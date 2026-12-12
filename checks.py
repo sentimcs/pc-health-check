@@ -321,8 +321,12 @@ class HealthChecker:
         script = (
             f"$start = (Get-Date).AddDays(-{days}); "
             "$filter = @{LogName='System'; Level=@(1,2); StartTime=$start}; "
-            "Get-WinEvent -FilterHashtable $filter -ErrorAction SilentlyContinue | "
-            f"Select-Object -First {max_events} "
+            # "No events found" is an error in Get-WinEvent; treat only that as
+            # an empty result so real failures (e.g. access denied) are reported.
+            f"try {{ $events = Get-WinEvent -FilterHashtable $filter -MaxEvents {max_events} -ErrorAction Stop }} "
+            "catch { if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { $events = @() } "
+            "else { [Console]::Error.WriteLine($_.Exception.Message); exit 1 } }; "
+            "$events | Select-Object "
             "@{n='TimeCreated';e={$_.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss')}}, "
             "Id, LevelDisplayName, ProviderName, Message | "
             "ConvertTo-Json -Depth 3"

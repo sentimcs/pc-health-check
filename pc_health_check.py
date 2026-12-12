@@ -18,7 +18,8 @@ def save_report(content, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     log.info("Report saved to %s", path)
-    print(f"Report saved to {path}")
+    # stderr, so `--json` output on stdout stays valid JSON.
+    print(f"Report saved to {path}", file=sys.stderr)
 
 
 def setup_logging(log_file=None, verbose=False):
